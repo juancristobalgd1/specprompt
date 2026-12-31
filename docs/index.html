@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>specprompt · demo</title>
+<style>
+  :root{--bg:#0b0e14;--panel:#11151f;--line:#232a3a;--tx:#e6e9f0;--dim:#8b93a7;--acc:#7c5cff;--ok:#4ade80;--warn:#fbbf24}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx);line-height:1.55}
+  .wrap{max-width:760px;margin:0 auto;padding:48px 20px 80px}
+  h1{font-size:2rem;margin:0 0 6px;letter-spacing:-.02em}
+  h1 code{color:var(--acc)}
+  .tag{color:var(--dim);margin:0 0 32px}
+  h2{font-size:1.05rem;margin:40px 0 12px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+  .term{background:#070a10;border:1px solid var(--line);border-radius:10px;padding:16px;font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;min-height:230px;white-space:pre-wrap;word-break:break-word}
+  .t-dim{color:var(--dim)} .t-acc{color:#a78bfa} .t-ok{color:var(--ok)} .t-warn{color:var(--warn)}
+  .bar{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+  input{flex:1;min-width:220px;background:#070a10;border:1px solid var(--line);border-radius:8px;color:var(--tx);padding:10px 14px;font:14px ui-monospace,Menlo,Consolas,monospace;outline:none}
+  input:focus{border-color:var(--acc)}
+  button{background:var(--acc);border:0;color:#fff;border-radius:8px;padding:10px 18px;font-weight:600;cursor:pointer}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--dim);font-weight:500}
+  button:disabled{opacity:.5;cursor:default}
+  .cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card b{display:block;font-size:.95rem;margin-bottom:2px}
+  .card span{color:var(--dim);font-size:.88rem}
+  pre.cmd{background:#070a10;border:1px solid var(--line);border-radius:10px;padding:14px 16px;font:13px/1.7 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto}
+  .cmd .c{color:var(--dim)}
+  a{color:var(--acc)}
+  footer{margin-top:48px;color:var(--dim);font-size:.85rem}
+  @media(max-width:560px){.cards{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>specprompt<span style="color:var(--dim)"> / </span><code>demo</code></h1>
+  <p class="tag">Ejecución especulativa de prompts: se adivina lo que vas a enviar mientras lo escribes y el modelo grande ya está calculando antes de que pulses enviar.</p>
+
+  <h2>Pruébalo aquí</h2>
+  <div class="term" id="log"><span class="t-dim">// teclea una frase o dale a "correr demo". frases que el adivino conoce:</span>
+<span class="t-dim">// weather in new york city · nvidia stock price · translate hola to english · cuantos anos tiene el universo</span></div>
+  <div class="bar">
+    <input id="inp" placeholder="escribe algo… (p. ej. weather in new york city)" autocomplete="off" spellcheck="false">
+    <button id="send">ENVIAR</button>
+    <button id="auto" class="ghost">correr demo</button>
+  </div>
+
+  <h2>Cómo funciona</h2>
+  <div class="cards">
+    <div class="card"><b>1 · un modelo pequeño adivina</b><span>con cada tecla, un completador minúsculo (qwen3-0.6b) propone cómo va a acabar tu prompt y con cuánta confianza.</span></div>
+    <div class="card"><b>2 · umbral 0.75</b><span>por encima del umbral, el prompt adivinado se lanza en background contra el modelo grande.</span></div>
+    <div class="card"><b>3 · envío</b><span>si acertó, la respuesta ya está lista: latencia ~0.0s. si falló, llamada normal. el fallo solo cuesta tokens del pequeño.</span></div>
+    <div class="card"><b>4 · estadística de sesión</b><span>adivinanzas disparadas, precalculos desperdiciados y aciertos, para saber si compensa en tu flujo.</span></div>
+  </div>
+
+  <h2>Ejecútalo tú</h2>
+  <pre class="cmd"><span class="c"># sin clave ni red</span>
+pip install -r requirements.txt
+python -m specprompt.demo --mock
+
+<span class="c"># con modelos de verdad (OpenRouter, o un llama-server local en SPECPROMPT_BASE_URL)</span>
+<span class="c">export OPENROUTER_API_KEY=sk-…</span>
+python -m specprompt.demo "weather in new york city"</pre>
+
+  <footer>repo: <a href="https://github.com/juancristobalgd1/specprompt">github.com/juancristobalgd1/specprompt</a> · esta página replica el modo <code>--mock</code> del paquete, sin red</footer>
+</div>
+
+<script>
+const PHRASES = [
+  ["weather in new york city", "En Nueva York ahora: 4 grados, nublado, viento 15 km/h. (respuesta simulada del modelo grande)"],
+  ["nvidia stock price", "NVDA simulada: 172,40 USD, +1,8% hoy. (respuesta simulada)"],
+  ["translate hola to english", '"Hola" en inglés es "hello". (respuesta simulada)'],
+  ["cuantos anos tiene el universo", "El universo tiene unos 13.800 millones de años. (respuesta simulada)"]
+];
+const THRESHOLD = 0.75, BIG_MS = 2000;
+function norm(s){return s.trim().toLowerCase().replace(/[.,!?¿¡ ]+$/,"").replace(/\s+/g," ");}
+function guess(p){
+  p = norm(p); if(!p) return null;
+  let best = null;
+  for(const [ph] of PHRASES){
+    if(ph.startsWith(p)){
+      const f = p.length/ph.length;
+      if(!best || f > best.f) best = {ph, f};
+    }
+  }
+  if(!best) return null;
+  return {completion: best.ph, confidence: Math.min(1, Math.sqrt(best.f))};
+}
+const log = document.getElementById("log"), inp = document.getElementById("inp"),
+      sendBtn = document.getElementById("send"), autoBtn = document.getElementById("auto");
+let t0 = null, pendingGuess = null, pendingReady = null, fired = 0, wasted = 0, hits = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function el(tag, cls, txt){const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=txt;log.appendChild(e);return e;}
+function line(html){const d=document.createElement("div");d.innerHTML=html;log.appendChild(d);return d;}
+function reset(){log.innerHTML="";t0=performance.now();pendingGuess=null;pendingReady=null;fired=0;wasted=0;hits=0;}
+function stamp(){return t0===null?"":("t="+(((performance.now()-t0)/1000).toFixed(2)+"s").padStart(6)+"  ");}
+function onKeystroke(partial, ch){
+  const g = guess(partial);
+  if(g && g.confidence >= THRESHOLD && g.completion !== pendingGuess){
+    if(pendingGuess !== null && pendingReady !== null && performance.now() < pendingReady) wasted++;
+    pendingGuess = g.completion; pendingReady = performance.now() + BIG_MS; fired++;
+    line(stamp()+"letra '<span class='t-acc'>"+ch+"</span>' &gt; adivinanza '<span class='t-acc'>"+g.completion+"</span>' (conf <span class='t-warn'>"+g.confidence.toFixed(2)+"</span>) &gt; <span class='t-dim'>lanzando modelo grande en background</span>");
+  }
+}
+async function runAuto(){
+  reset(); autoBtn.disabled = true; sendBtn.disabled = true; inp.value = "";
+  const text = "weather in new york city";
+  line("<span class='t-dim'>escribiendo: '"+text+"' (20 ms/letra)</span>");
+  let partial = "", last = null;
+  for(const ch of text){
+    partial += ch; inp.value = partial;
+    await sleep(20);
+    onKeystroke(partial, ch);
+  }
+  sendBtn.disabled = false;
+  await doSend(true);
+  autoBtn.disabled = false;
+}
+async function doSend(auto){
+  const typed = inp.value;
+  if(!typed) return;
+  if(!auto) line(stamp()+"[ENVIAR]"); else line(stamp()+"<span class='t-acc'>[ENVIAR]</span>");
+  const n = norm(typed);
+  let answer, mode, lat;
+  if(pendingGuess !== null && n === pendingGuess){
+    const wait = Math.max(0, pendingReady - performance.now());
+    if(wait > 0){ await sleep(wait); lat = wait/1000; mode = "hit-late"; }
+    else { lat = 0; mode = "hit"; }
+    answer = (PHRASES.find(p=>p[0]===n)||[null,"(respuesta simulada para: "+typed+")"])[1];
+    hits++;
+    line("respuesta en <span class='t-ok'>"+lat.toFixed(2)+"s</span> (<span class='t-ok'>especulativa, "+(mode==="hit"?"respuesta YA lista":"esperando al grande")+"</span>)");
+  } else {
+    lat = 2.0; mode = "miss";
+    answer = "(respuesta simulada para: "+typed+")";
+    line("respuesta en <span class='t-warn'>2.00s</span> (<span class='t-warn'>sin adivinanza, llamada normal</span>)");
+  }
+  line("");
+  line(answer);
+  line("");
+  line("<span class='t-dim'>sesion: {'adivinanzas_disparadas': "+fired+", 'precalculos_desperdiciados': "+wasted+", 'aciertos': "+hits+"}</span>");
+  pendingGuess = null; pendingReady = null;
+}
+inp.addEventListener("input", () => {
+  if(t0 === null) reset();
+  const v = inp.value; if(!v) return;
+  onKeystroke(v, v[v.length-1]);
+});
+inp.addEventListener("keydown", e => { if(e.key === "Enter") doSend(false); });
+sendBtn.addEventListener("click", () => doSend(false));
+autoBtn.addEventListener("click", runAuto);
+</script>
+</body>
+</html>
