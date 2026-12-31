@@ -27,6 +27,14 @@ python -m specprompt.demo --mock
 
 Simula tecleo letra a letra sobre frases conocidas, lanza el "modelo grande" falso (con retardo simulado) y te enseña la línea de tiempo: cuándo adivinó, cuándo lanzó el grande, y la latencia real al pulsar enviar (0.00x s si acertó).
 
+## Ejemplo
+
+Salida de la demo en modo mock con `SPECPROMPT_WPM=50` (tecleo lento, como una persona):
+
+![Salida de la demo de specprompt](docs/demo.png)
+
+La clave esta en la linea verde: el adivino cruzo el umbral a mitad del tecleo, el modelo grande corrio en background y al pulsar ENVIAR la respuesta ya estaba lista. Si el adivino falla, la demo te lo dice (`miss`) y paga la llamada normal.
+
 ## Probar con modelos de verdad
 
 ```bash

@@ -10,13 +10,15 @@ from .mock import MockCompleter, MockGuesser
 
 def type_out(text: str, engine: SpecEngine, ms_per_char: int, t0: float):
     partial = ""
+    last_shown = None
     for ch in text:
         partial += ch
         time.sleep(ms_per_char / 1000)
         g = engine.on_keystroke(partial)
-        if g:
+        if g and g['completion'] != last_shown:
             print(f"  t={time.monotonic()-t0:5.2f}s  letra '{ch}' -> adivinanza '{g['completion']}' "
                   f"(conf {g['confidence']:.2f}) -> lanzando modelo grande en background")
+            last_shown = g['completion']
     return partial
 
 
